@@ -1,0 +1,16 @@
+name: luciole-termux
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: termux/termux-packages, path: tp, fetch-depth: 1}
+      - run: |
+          mkdir -p tp/packages/luciole
+          cp pkg/luciole/* tp/packages/luciole/
+      - run: cd tp && ./scripts/run-docker.sh ./build-package.sh -I -a aarch64 luciole
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: luciole-aarch64, path: tp/output/*.deb}

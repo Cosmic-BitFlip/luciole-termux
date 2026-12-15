@@ -7,6 +7,7 @@ cd "$W"
 apt-get update
 apt-get -y -o Dpkg::Options::=--force-confnew upgrade
 
+apt-get -y install x11-repo && apt-get update
 have() { apt-cache show "$1" >/dev/null 2>&1; }
 INSTALLED=()
 need() { for n in "$@"; do if have "$n"; then apt-get -y install "$n"; INSTALLED+=("$n"); return; fi; done; echo "FALTA no repo do Termux: $*"; MISSING=1; }
@@ -14,7 +15,7 @@ want() { for n in "$@"; do if have "$n"; then apt-get -y install "$n" && INSTALL
 MISSING=0
 
 need clang
-need meson
+pip install meson || pip install --break-system-packages meson
 need ninja
 need pkg-config
 need python
@@ -25,7 +26,7 @@ need libwayland wayland
 need libwayland-protocols wayland-protocols
 want libwayland-utils wayland-scanner
 want mesa libglvnd mesa-dev libglvnd-dev
-need libxkbcommon
+need libxkbcommon xkbcommon
 need freetype
 need fontconfig
 need libcairo cairo

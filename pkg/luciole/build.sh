@@ -11,6 +11,7 @@ TERMUX_PKG_BUILD_SYSTEM=meson
 TERMUX_PKG_EXTRA_CONFIGURE_ARGS="-Dwerror=false"
 
 termux_step_pre_configure() {
+	CXXFLAGS+=" -include $TERMUX_PKG_BUILDER_DIR/move_only_function_shim.h"
 	local f
 	for f in $(grep -rlE 'timespec_get' "$TERMUX_PKG_SRCDIR" --include='*.cpp' --include='*.h' --include='*.hpp' || true); do
 		echo "patching $f"

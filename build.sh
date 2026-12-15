@@ -84,10 +84,11 @@ pkg-config --exists libacl && echo "ok   libacl" || echo "aviso: sem libacl, usa
 
 cd "$W/src"
 for p in "$W"/*.patch; do patch -p1 < "$p"; done
+sed -i 's/std::timespec_get(&ts, TIME_UTC);/clock_gettime(CLOCK_REALTIME, \&ts);/' lib/core/log.cpp
 REV=$(cat "$W/REV" 2>/dev/null || echo unknown)
 export CC=clang CXX=clang++
 meson setup build --buildtype=release --prefix=$PFX -Dtests=disabled -Dnative_optimizations=false -Dbuild_revision="$REV"
-ninja -C build -j"$(nproc)"
+ninja -C build -k 0 -j"$(nproc)" || { echo "=== ERROS ==="; ninja -C build -k 0 2>&1 | grep -E "error:" | sort -u | head -80; exit 1; }
 ./build/luciole --version
 ./build/luciole --help >/dev/null
 rm -rf "$W/pkgroot"

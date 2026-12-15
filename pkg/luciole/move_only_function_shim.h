@@ -1,8 +1,10 @@
 #pragma once
+#if defined(__cplusplus) && __cplusplus >= 202302L
 #include <functional>
 #include <memory>
 #include <type_traits>
 #include <utility>
+#include <version>
 #ifndef __cpp_lib_move_only_function
 namespace std {
 template <class Sig> class move_only_function;
@@ -27,4 +29,5 @@ class move_only_function<R(A...)> {
   friend bool operator==(const move_only_function& f, nullptr_t) noexcept { return !f.p_; }
 };
 }
+#endif
 #endif

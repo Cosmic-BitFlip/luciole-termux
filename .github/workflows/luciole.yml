@@ -6,7 +6,7 @@ on:
         description: tag ou branch do luciole
         default: main
   push:
-    paths: [termux.patch, build.sh, .github/workflows/luciole.yml]
+    paths: [termux.patch, termux2.patch, build.sh, .github/workflows/luciole.yml]
 permissions:
   contents: write
 jobs:
@@ -27,7 +27,7 @@ jobs:
           docker exec t sh -c 'mkdir -p $HOME/work'
           H=$(docker exec t sh -c 'echo $HOME')
           docker cp src t:$H/work/src
-          docker cp termux.patch t:$H/work/termux.patch
+          for p in *.patch; do docker cp $p t:$H/work/$p; done
           docker cp build.sh t:$H/work/build.sh
           docker cp REV t:$H/work/REV
           U=$(docker exec t id -u); G=$(docker exec t id -g)

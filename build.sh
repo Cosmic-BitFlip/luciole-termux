@@ -82,7 +82,7 @@ pkg-config --exists libacl && echo "ok   libacl" || echo "aviso: sem libacl, usa
 [ "$MISSING" = 0 ] || exit 1
 
 cd "$W/src"
-patch -p1 < "$W/termux.patch"
+for p in "$W"/*.patch; do patch -p1 < "$p"; done
 REV=$(cat "$W/REV" 2>/dev/null || echo unknown)
 export CC=clang CXX=clang++
 meson setup build --buildtype=release --prefix=$PFX -Dtests=disabled -Dnative_optimizations=false -Dbuild_revision="$REV"

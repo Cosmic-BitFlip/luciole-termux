@@ -1,0 +1,60 @@
+diff -ruN base/meson.build new/meson.build
+--- base/meson.build	2026-12-15 21:25:42.239848157 +0000
++++ new/meson.build	2026-12-15 21:25:42.317978091 +0000
+@@ -57,6 +57,11 @@
+   endif
+ endif
+ 
++# Older libc++ (Termux/NDK) lacks std::move_only_function.
++if not cpp.has_header_symbol('functional', 'std::move_only_function')
++  add_project_arguments('-include', meson.current_source_dir() / 'src/compat/move_only_function.h', language: 'cpp')
++endif
++
+ # Termux/bionic: statx() may be missing from the C library headers.
+ if not cpp.has_function('statx', prefix: '#include <fcntl.h>\n#include <sys/stat.h>', args: ['-D_GNU_SOURCE'])
+   add_project_arguments('-include', meson.current_source_dir() / 'src/compat/statx_compat.h', language: 'cpp')
+diff -ruN base/src/compat/move_only_function.h new/src/compat/move_only_function.h
+--- base/src/compat/move_only_function.h	1970-01-01 00:00:00.000000000 +0000
++++ new/src/compat/move_only_function.h	2026-12-15 21:25:42.267917024 +0000
+@@ -0,0 +1,41 @@
++#pragma once
++#ifdef __cplusplus
++#include <functional>
++#include <memory>
++#include <type_traits>
++#include <utility>
++namespace std {
++  template <class Sig> class move_only_function;
++  template <class R, class... Args> class move_only_function<R(Args...)> {
++    struct Base {
++      virtual ~Base() = default;
++      virtual R call(Args&&... args) = 0;
++    };
++    template <class F> struct Impl final : Base {
++      F fn;
++      template <class G> explicit Impl(G&& g) : fn(std::forward<G>(g)) {}
++      R call(Args&&... args) override {
++        if constexpr (std::is_void_v<R>) {
++          std::invoke(fn, std::forward<Args>(args)...);
++        } else {
++          return std::invoke(fn, std::forward<Args>(args)...);
++        }
++      }
++    };
++    std::unique_ptr<Base> ptr_;
++
++  public:
++    move_only_function() noexcept = default;
++    move_only_function(std::nullptr_t) noexcept {}
++    move_only_function(move_only_function&&) noexcept = default;
++    move_only_function& operator=(move_only_function&&) noexcept = default;
++    template <class F>
++      requires(!std::is_same_v<std::remove_cvref_t<F>, move_only_function>
++               && std::is_invocable_r_v<R, std::remove_cvref_t<F>&, Args...>)
++    move_only_function(F&& f) : ptr_(std::make_unique<Impl<std::remove_cvref_t<F>>>(std::forward<F>(f))) {}
++    explicit operator bool() const noexcept { return ptr_ != nullptr; }
++    R operator()(Args... args) { return ptr_->call(std::forward<Args>(args)...); }
++    friend bool operator==(const move_only_function& f, std::nullptr_t) noexcept { return !f.ptr_; }
++  };
++} // namespace std
++#endif

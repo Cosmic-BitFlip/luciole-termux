@@ -1,0 +1,45 @@
+diff -ruN b4/src/fs/atomic_file.cpp n4/src/fs/atomic_file.cpp
+--- b4/src/fs/atomic_file.cpp	2026-12-15 22:14:24.528079777 +0000
++++ n4/src/fs/atomic_file.cpp	2026-12-15 22:14:24.635592825 +0000
+@@ -15,6 +15,7 @@
+ #include <system_error>
+ #include <unistd.h>
+ #include <utility>
++#include <vector>
+ 
+ namespace {
+   constexpr std::size_t kMaxBytes = 256 * 1024;
+@@ -50,11 +51,30 @@
+   }
+ 
+   std::expected<Descriptor, std::string> openParent(const std::filesystem::path& path) {
+-    Descriptor parent(::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
++    std::vector<std::string> parts;
++    for (const auto& part : path.relative_path()) {
++      parts.push_back(part.string());
++    }
++    // Android denies apps opening "/" and "/data": start from the deepest directory we are allowed to open.
++    Descriptor parent;
++    std::size_t first = 0;
++    for (std::size_t count = parts.size(); count > 0 && parent.fd < 0; --count) {
++      std::filesystem::path prefix = "/";
++      for (std::size_t index = 0; index < count; ++index) {
++        prefix /= parts[index];
++      }
++      parent = Descriptor(::open(prefix.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
++      first = count;
++    }
+     if (parent.fd < 0) {
+-      return std::unexpected(failure("open directory"));
++      first = 0;
++      parent = Descriptor(::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
++      if (parent.fd < 0) {
++        return std::unexpected(failure("open directory"));
++      }
+     }
+-    for (const auto& part : path.relative_path()) {
++    for (std::size_t position = first; position < parts.size(); ++position) {
++      const auto& part = parts[position];
+       auto next = ::openat(parent.fd, part.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+       if (next < 0 && errno == ENOENT) {
+         const bool created = ::mkdirat(parent.fd, part.c_str(), 0700) == 0;

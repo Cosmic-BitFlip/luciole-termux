@@ -1,0 +1,104 @@
+diff -ruN b3/meson.build n3/meson.build
+--- b3/meson.build	2026-12-15 21:51:08.519460913 +0000
++++ n3/meson.build	2026-12-15 21:51:08.592452430 +0000
+@@ -62,6 +62,10 @@
+   add_project_arguments('-include', meson.current_source_dir() / 'src/compat/move_only_function.h', language: 'cpp')
+ endif
+ 
++if host_machine.system() == 'android'
++  add_project_arguments('-include', meson.current_source_dir() / 'src/compat/bionic_compat.h', language: 'cpp')
++endif
++
+ # Termux/bionic: statx() may be missing from the C library headers.
+ if not cpp.has_function('statx', prefix: '#include <fcntl.h>\n#include <sys/stat.h>', args: ['-D_GNU_SOURCE'])
+   add_project_arguments('-include', meson.current_source_dir() / 'src/compat/statx_compat.h', language: 'cpp')
+diff -ruN b3/src/compat/bionic_compat.h n3/src/compat/bionic_compat.h
+--- b3/src/compat/bionic_compat.h	1970-01-01 00:00:00.000000000 +0000
++++ n3/src/compat/bionic_compat.h	2026-12-15 21:51:08.542323279 +0000
+@@ -0,0 +1,74 @@
++#pragma once
++#ifdef __cplusplus
++#include <cerrno>
++#include <cstddef>
++#include <memory>
++#include <mutex>
++#include <string.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#ifdef __ANDROID__
++#include <mntent.h>
++#ifndef MFD_CLOEXEC
++#define MFD_CLOEXEC 0x0001U
++#endif
++#ifndef GRND_NONBLOCK
++#define GRND_NONBLOCK 0x0001
++#endif
++#ifndef SYNC_FILE_RANGE_WAIT_BEFORE
++#define SYNC_FILE_RANGE_WAIT_BEFORE 1
++#define SYNC_FILE_RANGE_WRITE 2
++#define SYNC_FILE_RANGE_WAIT_AFTER 4
++#endif
++inline int memfd_create(const char* name, unsigned flags) {
++  return static_cast<int>(::syscall(SYS_memfd_create, name, flags));
++}
++inline ssize_t getrandom(void* buf, size_t len, unsigned flags) {
++  return static_cast<ssize_t>(::syscall(SYS_getrandom, buf, len, flags));
++}
++inline void explicit_bzero(void* p, size_t n) {
++  volatile unsigned char* v = static_cast<volatile unsigned char*>(p);
++  while (n--) {
++    *v++ = 0;
++  }
++}
++inline int syncfs(int fd) { return static_cast<int>(::syscall(SYS_syncfs, fd)); }
++inline int sync_file_range(int fd, off_t offset, off_t nbytes, unsigned flags) {
++  return static_cast<int>(::syscall(SYS_sync_file_range, fd, offset, nbytes, flags));
++}
++inline ssize_t copy_file_range(int, off_t*, int, off_t*, size_t, unsigned) {
++  errno = ENOSYS;
++  return -1;
++}
++inline char* hasmntopt(const struct mntent* mnt, const char* opt) {
++  const size_t n = strlen(opt);
++  for (char* p = mnt->mnt_opts; p != nullptr && *p != '\0';) {
++    char* end = strchr(p, ',');
++    const size_t len = end != nullptr ? static_cast<size_t>(end - p) : strlen(p);
++    if (len >= n && strncmp(p, opt, n) == 0 && (len == n || p[n] == '=')) {
++      return p;
++    }
++    p = end != nullptr ? end + 1 : nullptr;
++  }
++  return nullptr;
++}
++#endif
++namespace luciole::compat {
++  // libc++ has no std::atomic<std::shared_ptr<T>>.
++  template <class T> class AtomicSharedPtr {
++  public:
++    void store(std::shared_ptr<T> value) {
++      std::lock_guard lock(m_);
++      p_.swap(value);
++    }
++    std::shared_ptr<T> load() const {
++      std::lock_guard lock(m_);
++      return p_;
++    }
++
++  private:
++    mutable std::mutex m_;
++    std::shared_ptr<T> p_;
++  };
++} // namespace luciole::compat
++#endif
+diff -ruN b3/src/operations/transfer_service.cpp n3/src/operations/transfer_service.cpp
+--- b3/src/operations/transfer_service.cpp	2026-12-15 21:51:08.488594873 +0000
++++ n3/src/operations/transfer_service.cpp	2026-12-15 21:51:08.592791237 +0000
+@@ -115,7 +115,7 @@
+     std::atomic<std::size_t> completed{0}, expectedFiles{0}, filesDone{0};
+     std::atomic<std::uint64_t> expectedBytes{0};
+     std::atomic<bool> totalsKnown{false}, totalsPartial{false}, estimating{false};
+-    std::atomic<std::shared_ptr<const std::string>> currentName;
++    luciole::compat::AtomicSharedPtr<const std::string> currentName;
+     // Clears every counter. History replay measures nothing, so it passes `measuring` false.
+     void reset(bool measuring) {
+       completed.store(0);

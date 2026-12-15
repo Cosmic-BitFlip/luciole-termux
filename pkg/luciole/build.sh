@@ -11,6 +11,9 @@ TERMUX_PKG_BUILD_SYSTEM=meson
 TERMUX_PKG_EXTRA_CONFIGURE_ARGS="-Dwerror=false"
 
 termux_step_pre_configure() {
-	grep -rlE 'timespec_get' "$TERMUX_PKG_SRCDIR/src" | xargs -r sed -i -E \
-		's/(std::)?timespec_get\(([^,]+), *TIME_UTC\)/clock_gettime(CLOCK_REALTIME, \2)/'
+	local f
+	for f in $(grep -rlE 'timespec_get' "$TERMUX_PKG_SRCDIR" --include='*.cpp' --include='*.h' --include='*.hpp' || true); do
+		echo "patching $f"
+		sed -i -E 's/(std::)?timespec_get\(([^,]+), *TIME_UTC\)/clock_gettime(CLOCK_REALTIME, \2)/' "$f"
+	done
 }

@@ -1,0 +1,97 @@
+diff -ruN orig/meson.build luciole-main/meson.build
+--- orig/meson.build	2026-12-15 21:16:18.715811564 +0000
++++ luciole-main/meson.build	2026-12-15 21:16:18.848739849 +0000
+@@ -51,9 +51,18 @@
+ 
+ if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
+   add_project_arguments('-fexperimental-library', language: 'cpp')
+-  add_project_link_arguments('-lc++experimental', language: 'cpp')
++  # Android's libc++ may not ship libc++experimental; only link it when present.
++  if cpp.find_library('c++experimental', required: false).found()
++    add_project_link_arguments('-lc++experimental', language: 'cpp')
++  endif
+ endif
+ 
++# Termux/bionic: statx() may be missing from the C library headers.
++if not cpp.has_function('statx', prefix: '#include <fcntl.h>\n#include <sys/stat.h>', args: ['-D_GNU_SOURCE'])
++  add_project_arguments('-include', meson.current_source_dir() / 'src/compat/statx_compat.h', language: 'cpp')
++endif
++add_project_arguments('-DLUCIOLE_PREFIX="' + get_option('prefix') + '"', language: 'cpp')
++
+ # Recent GLib headers use __COUNTER__, which clang 23 rejects as a C2y extension under
+ # -Wpedantic -Werror. lib/ adds GLib with -I and its own -Wpedantic after project arguments,
+ # so mark the GLib include directory as a system directory instead (-isystem wins over -I).
+@@ -236,7 +245,8 @@
+   dependencies: [model_dep, fs_dep, config_dep, noctalia_ui_dep],
+ )
+ 
+-libacl = dependency('libacl')
++libacl = dependency('libacl', required: false)
++posix_acl_source = libacl.found() ? 'src/operations/posix_acl.cpp' : 'src/operations/posix_acl_stub.cpp'
+ operations_lib = static_library('luciole-operations',
+   files(
+     'src/operations/archive_icons.cpp',
+@@ -266,7 +276,7 @@
+     'src/operations/permission_service.cpp',
+     'src/operations/permission_target.cpp',
+     'src/operations/permission_walk.cpp',
+-    'src/operations/posix_acl.cpp',
++    posix_acl_source,
+     'src/operations/rename_service.cpp',
+     'src/operations/rename_receipt.cpp',
+     'src/operations/restore_service.cpp',
+diff -ruN orig/src/compat/statx_compat.h luciole-main/src/compat/statx_compat.h
+--- orig/src/compat/statx_compat.h	1970-01-01 00:00:00.000000000 +0000
++++ luciole-main/src/compat/statx_compat.h	2026-12-15 21:16:18.855240333 +0000
+@@ -0,0 +1,10 @@
++#pragma once
++#ifdef __cplusplus
++#include <fcntl.h>
++#include <linux/stat.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++inline int statx(int dirfd, const char* path, int flags, unsigned mask, struct statx* buf) {
++  return static_cast<int>(::syscall(SYS_statx, dirfd, path, flags, mask, buf));
++}
++#endif
+diff -ruN orig/src/operations/posix_acl_stub.cpp luciole-main/src/operations/posix_acl_stub.cpp
+--- orig/src/operations/posix_acl_stub.cpp	1970-01-01 00:00:00.000000000 +0000
++++ luciole-main/src/operations/posix_acl_stub.cpp	2026-12-15 21:16:18.857431155 +0000
+@@ -0,0 +1,24 @@
++#include "operations/posix_acl.h"
++
++#include "fs/file_error.h"
++
++namespace luciole {
++  namespace {
++    [[noreturn]] void unsupported() { throwFileError(FileErrorKind::Unsupported, "POSIX ACLs are not available in this build"); }
++  }
++  AclInfo inspectAcl(int) {
++    AclInfo info;
++    info.message = "POSIX ACLs are not available in this build";
++    return info;
++  }
++  std::vector<AclEntry> normalizeAcl(std::vector<AclEntry>, bool, const AclResolver&) { unsupported(); }
++  AclEdit normalizeAclEdit(AclEdit, const AclResolver&) { unsupported(); }
++  void writeAcl(int, bool, const std::vector<AclEntry>&) { unsupported(); }
++  bool sameAcl(const AclInfo&, const AclInfo&) { return true; }
++  bool satisfiesAcl(const AclInfo&, const AclEdit&) { return true; }
++  bool changesAccess(const AclPatchEdit&) { return false; }
++  bool skipsDefaults(const AclInfo&, const AclPatchEdit&) { return true; }
++  AclPatchEdit normalizeAclPatch(AclPatchEdit, const AclResolver&) { unsupported(); }
++  AclEdit patchAcl(const AclInfo&, const AclPatchEdit&) { unsupported(); }
++  std::string describeAcl(const AclInfo&) { return {}; }
++}
+diff -ruN orig/src/system/icon_resolver.cpp luciole-main/src/system/icon_resolver.cpp
+--- orig/src/system/icon_resolver.cpp	2026-12-15 21:16:18.746024877 +0000
++++ luciole-main/src/system/icon_resolver.cpp	2026-12-15 21:16:18.849647720 +0000
+@@ -159,6 +159,9 @@
+         pushUnique(dirs, std::move(dir));
+       }
+     } else {
++#ifdef LUCIOLE_PREFIX
++      pushUnique(dirs, LUCIOLE_PREFIX "/share");
++#endif
+       pushUnique(dirs, "/usr/local/share");
+       pushUnique(dirs, "/usr/share");
+     }

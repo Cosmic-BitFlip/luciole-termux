@@ -1,16 +1,56 @@
 name: luciole-termux
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: tag ou branch do luciole
+        default: main
+  push:
+    paths: [termux.patch, build.sh, .github/workflows/luciole.yml]
+permissions:
+  contents: write
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: {repository: termux/termux-packages, path: tp, fetch-depth: 1}
-      - run: |
-          mkdir -p tp/packages/luciole
-          cp pkg/luciole/* tp/packages/luciole/
-      - run: cd tp && ./scripts/run-docker.sh ./build-package.sh -I -a aarch64 luciole
+      - name: Baixar luciole
+        run: |
+          git clone --depth 1 --branch "${{ inputs.ref || 'main' }}" https://github.com/noctalia-dev/luciole src
+          git -C src rev-parse HEAD > REV
+          rm -rf src/.git
+      - name: Subir Termux
+        run: |
+          docker run -d --name t termux/termux-docker:aarch64 sleep infinity
+          sleep 5
+          docker exec t sh -c 'mkdir -p $HOME/work'
+          H=$(docker exec t sh -c 'echo $HOME')
+          docker cp src t:$H/work/src
+          docker cp termux.patch t:$H/work/termux.patch
+          docker cp build.sh t:$H/work/build.sh
+          docker cp REV t:$H/work/REV
+          U=$(docker exec t id -u); G=$(docker exec t id -g)
+          docker exec -u 0 t chown -R $U:$G $H/work
+      - name: Compilar e empacotar
+        run: docker exec t bash -c 'cd $HOME/work && bash build.sh 2>&1 | tee build.log; exit ${PIPESTATUS[0]}'
+      - name: Coletar
+        if: always()
+        run: |
+          H=$(docker exec t sh -c 'echo $HOME')
+          mkdir -p out
+          docker cp t:$H/work/build.log out/ || true
+          docker cp t:$H/work/src/build/meson-logs/meson-log.txt out/ || true
+          docker cp t:$H/work/luciole-aarch64.deb out/ || true
+          for f in $(docker exec t sh -c 'ls $HOME/work/luciole_*.deb' 2>/dev/null); do docker cp t:$f out/; done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: luciole-aarch64, path: tp/output/*.deb}
+        with:
+          name: luciole-termux
+          path: out/
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest out/*.deb out/build.log --title "luciole (Termux aarch64)" --notes "build automatico"

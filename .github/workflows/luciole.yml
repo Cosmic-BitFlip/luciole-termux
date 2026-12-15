@@ -22,27 +22,27 @@ jobs:
           rm -rf src/.git
       - name: Subir Termux
         run: |
-          docker run -d --name t termux/termux-docker:aarch64 sleep infinity
+          docker run -d --name tmx termux/termux-docker:aarch64 sleep infinity
           sleep 5
-          docker exec t sh -c 'mkdir -p $HOME/work'
-          H=$(docker exec t sh -c 'echo $HOME')
-          docker cp src t:$H/work/src
-          for p in *.patch; do docker cp $p t:$H/work/$p; done
-          docker cp build.sh t:$H/work/build.sh
-          docker cp REV t:$H/work/REV
-          U=$(docker exec t id -u); G=$(docker exec t id -g)
-          docker exec -u 0 t chown -R $U:$G $H/work
+          docker exec tmx sh -c 'mkdir -p $HOME/work'
+          H=$(docker exec tmx sh -c 'echo $HOME')
+          docker cp src tmx:$H/work/src
+          for p in *.patch; do docker cp $p tmx:$H/work/$p; done
+          docker cp build.sh tmx:$H/work/build.sh
+          docker cp REV tmx:$H/work/REV
+          U=$(docker exec tmx id -u); G=$(docker exec tmx id -g)
+          docker exec -u 0 tmx chown -R $U:$G $H/work
       - name: Compilar e empacotar
-        run: docker exec t bash -c 'cd $HOME/work && bash build.sh 2>&1 | tee build.log; exit ${PIPESTATUS[0]}'
+        run: docker exec tmx bash -c 'cd $HOME/work && bash build.sh 2>&1 | tee build.log; exit ${PIPESTATUS[0]}'
       - name: Coletar
         if: always()
         run: |
-          H=$(docker exec t sh -c 'echo $HOME')
+          H=$(docker exec tmx sh -c 'echo $HOME')
           mkdir -p out
-          docker cp t:$H/work/build.log out/ || true
-          docker cp t:$H/work/src/build/meson-logs/meson-log.txt out/ || true
-          docker cp t:$H/work/luciole-aarch64.deb out/ || true
-          for f in $(docker exec t sh -c 'ls $HOME/work/luciole_*.deb' 2>/dev/null); do docker cp t:$f out/; done
+          docker cp tmx:$H/work/build.log out/ || true
+          docker cp tmx:$H/work/src/build/meson-logs/meson-log.txt out/ || true
+          docker cp tmx:$H/work/luciole-aarch64.deb out/ || true
+          for f in $(docker exec tmx sh -c 'ls $HOME/work/luciole_*.deb' 2>/dev/null); do docker cp tmx:$f out/; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

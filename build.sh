@@ -15,10 +15,10 @@ want() { for n in "$@"; do if have "$n"; then apt-get -y install "$n" && INSTALL
 MISSING=0
 
 need clang
-pip install meson || pip install --break-system-packages meson
 need ninja
 need pkg-config
 need python
+pip install meson || pip install --break-system-packages meson
 need git
 need make
 need curl

@@ -1,0 +1,18 @@
+diff -ruN b6/src/operations/transfer_copy.cpp n6/src/operations/transfer_copy.cpp
+--- b6/src/operations/transfer_copy.cpp	2026-12-16 03:19:37.243515239 +0000
++++ n6/src/operations/transfer_copy.cpp	2026-12-16 03:19:37.310829719 +0000
+@@ -116,10 +116,12 @@
+           work.bytes.fetch_add(static_cast<std::uint64_t>(expectedSize));
+           return;
+         }
+-        if (!unsupported(errno)) {
++        // Android's SELinux policy rejects the FICLONE ioctl with EACCES/EPERM; treat that as "no clone here".
++        if (!unsupported(errno) && errno != EACCES && errno != EPERM) {
+           fail("transfer.copy.clone-failed");
+         }
+-        if (errno == EOPNOTSUPP || errno == ENOTSUP || errno == ENOSYS || errno == ENOTTY) {
++        if (errno == EOPNOTSUPP || errno == ENOTSUP || errno == ENOSYS || errno == ENOTTY || errno == EACCES
++            || errno == EPERM) {
+           work.cloneUnsupported = true;
+         }
+       }

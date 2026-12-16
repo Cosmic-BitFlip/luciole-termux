@@ -1,0 +1,13 @@
+diff -ruN b5/src/config/settings.cpp n5/src/config/settings.cpp
+--- b5/src/config/settings.cpp	2026-12-16 02:46:56.866175234 +0000
++++ n5/src/config/settings.cpp	2026-12-16 02:46:56.938818760 +0000
+@@ -1000,7 +1000,8 @@
+         if (std::filesystem::equivalent(m_paths.base, m_paths.overrides, aliasError)) {
+           return std::unexpected("base configuration and GUI overrides refer to the same file");
+         }
+-        if (aliasError && aliasError != std::errc::no_such_file_or_directory) {
++        // libc++ reports not_supported (not no_such_file_or_directory) when settings.toml does not exist yet.
++        if (aliasError && aliasError != std::errc::no_such_file_or_directory && aliasError != std::errc::not_supported) {
+           return std::unexpected(std::format("cannot inspect base configuration: {}", aliasError.message()));
+         }
+         const auto base = readFile(m_paths.base, true);

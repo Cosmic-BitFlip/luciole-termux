@@ -93,6 +93,10 @@ ninja -C build -k 0 -j"$(nproc)" || { echo "=== ERROS ==="; ninja -C build -k 0 
 ./build/luciole --help >/dev/null
 rm -rf "$W/pkgroot"
 DESTDIR="$W/pkgroot" meson install --no-rebuild -C build
+ICO="$W/pkgroot$PFX/share/icons/hicolor"
+mkdir -p "$ICO/scalable/apps" "$ICO/256x256/apps"
+cp assets/icons/dev.noctalia.luciole.svg "$ICO/scalable/apps/"
+rsvg-convert -w 256 -h 256 assets/icons/dev.noctalia.luciole.svg -o "$ICO/256x256/apps/dev.noctalia.luciole.png" || true
 find "$W/pkgroot" -type f -perm -u+x -exec strip --strip-unneeded {} + 2>/dev/null || true
 
 VER=$(tr -d '[:space:]' < VERSION)

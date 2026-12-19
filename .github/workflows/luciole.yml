@@ -6,47 +6,15 @@ on:
         description: tag ou branch do luciole
         default: main
   push:
-    paths: [termux.patch, termux2.patch, termux3.patch, termux4.patch, termux5.patch, termux6.patch, build.sh, .github/workflows/luciole.yml]
+    paths: [termux.patch, termux2.patch, termux3.patch, termux4.patch, termux5.patch, termux6.patch, build.sh, ci-build.sh, .github/workflows/luciole.yml]
 permissions:
   contents: write
-env:
-  TX: docker exec -u 1000:1000 tmx
 jobs:
   build:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - name: Baixar luciole
-        run: |
-          git clone --depth 1 --branch "${{ inputs.ref || 'main' }}" https://github.com/noctalia-dev/luciole src
-          git -C src rev-parse HEAD > REV
-          rm -rf src/.git
-      - name: Subir Termux
-        run: |
-          docker run -d --name tmx termux/termux-docker:aarch64 sleep infinity
-          sleep 5
-          $TX sh -c 'mkdir -p $HOME/work'
-          tar c src REV build.sh *.patch | docker exec -i -u 1000:1000 tmx sh -c 'cd $HOME/work && tar x'
-          $TX sh -c 'ls $HOME/work'
-      - name: Compilar e empacotar
-        run: $TX bash -c 'cd $HOME/work && bash build.sh 2>&1 | tee build.log; exit ${PIPESTATUS[0]}'
-      - name: Coletar
-        if: always()
-        run: |
-          H=$($TX sh -c 'echo $HOME')
-          mkdir -p out
-          docker cp tmx:$H/work/build.log out/ || true
-          docker cp tmx:$H/work/src/build/meson-logs/meson-log.txt out/ || true
-          for f in $($TX sh -c 'ls $HOME/work/*.deb' 2>/dev/null); do docker cp tmx:$f out/; done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: luciole-termux
-          path: out/
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete latest -y --cleanup-tag || true
-          gh release create latest out/*.deb out/build.log --title "luciole (Termux aarch64)" --notes "build automatico"
+    uses: Cosmic-BitFlip/tx-ci/.github/workflows/build-deb.yml@main
+    with:
+      nome: luciole
+      versao: "1.0.0"
+      deps_pkg: ""
+      build_script: ci-build.sh
+      patches_dir: .

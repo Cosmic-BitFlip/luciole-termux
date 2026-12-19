@@ -14,7 +14,7 @@ jobs:
     uses: Cosmic-BitFlip/tx-ci/.github/workflows/build-deb.yml@master
     with:
       nome: luciole
-      versao: "1.0.0"
+      versao: "1.2.0"
       deps_pkg: ""
       build_script: ci-build.sh
       patches_dir: .

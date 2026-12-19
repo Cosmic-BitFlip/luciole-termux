@@ -11,7 +11,7 @@ permissions:
   contents: write
 jobs:
   build:
-    uses: Cosmic-BitFlip/tx-ci/.github/workflows/build-deb.yml@main
+    uses: Cosmic-BitFlip/tx-ci/.github/workflows/build-deb.yml@master
     with:
       nome: luciole
       versao: "1.0.0"

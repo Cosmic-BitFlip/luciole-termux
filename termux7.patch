@@ -1,0 +1,201 @@
+diff -ruN b7/lib/wayland/wayland_seat.cpp n7/lib/wayland/wayland_seat.cpp
+--- b7/lib/wayland/wayland_seat.cpp
++++ n7/lib/wayland/wayland_seat.cpp
+@@ -11,6 +11,7 @@
+ #include <linux/input-event-codes.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
++#include <utility>
+ #include <xkbcommon/xkbcommon-compose.h>
+ #include <xkbcommon/xkbcommon-names.h>
+ #include <xkbcommon/xkbcommon.h>
+@@ -501,6 +502,12 @@
+   self->m_hasPointerPosition = true;
+   self->m_lastSerial = serial;
+   self->m_lastInputSource = InputSource::Touch;
++  self->m_longPressArmed = true;
++  self->m_longPressFired = false;
++  self->m_longPressFire = SteadyClock::now() + std::chrono::milliseconds(500);
++  self->m_longPressX = self->m_lastPointerX;
++  self->m_longPressY = self->m_lastPointerY;
++  self->m_longPressSerial = serial;
+   self->m_pendingTouchEvents.push_back(
+       PointerEvent{
+           .type = PointerEvent::Type::Enter,
+@@ -536,19 +543,23 @@
+   }
+   self->m_lastSerial = serial;
+   auto* surface = self->m_touchSurface;
+-  self->m_pendingTouchEvents.push_back(
+-      PointerEvent{
+-          .type = PointerEvent::Type::Button,
+-          .serial = serial,
+-          .surface = surface,
+-          .sx = self->m_lastPointerX,
+-          .sy = self->m_lastPointerY,
+-          .time = time,
+-          .button = BTN_LEFT,
+-          .pressed = false,
+-          .touch = true,
+-      }
+-  );
++  self->m_longPressArmed = false;
++  // After a long press the right click already ran; a left release would be a stray click.
++  if (!std::exchange(self->m_longPressFired, false)) {
++    self->m_pendingTouchEvents.push_back(
++        PointerEvent{
++            .type = PointerEvent::Type::Button,
++            .serial = serial,
++            .surface = surface,
++            .sx = self->m_lastPointerX,
++            .sy = self->m_lastPointerY,
++            .time = time,
++            .button = BTN_LEFT,
++            .pressed = false,
++            .touch = true,
++        }
++    );
++  }
+   self->m_pendingTouchEvents.push_back(
+       PointerEvent{
+           .type = PointerEvent::Type::Leave,
+@@ -572,6 +583,16 @@
+   }
+   self->m_lastPointerX = wl_fixed_to_double(x);
+   self->m_lastPointerY = wl_fixed_to_double(y);
++  if (self->m_longPressFired) {
++    return; // menu is open: ignore finger drift until lift
++  }
++  if (self->m_longPressArmed) {
++    const double dx = self->m_lastPointerX - self->m_longPressX;
++    const double dy = self->m_lastPointerY - self->m_longPressY;
++    if (dx * dx + dy * dy > 12.0 * 12.0) {
++      self->m_longPressArmed = false;
++    }
++  }
+   self->m_pendingTouchEvents.push_back(
+       PointerEvent{
+           .type = PointerEvent::Type::Motion,
+@@ -617,6 +638,8 @@
+     return;
+   }
+   auto* surface = self->m_touchSurface;
++  self->m_longPressArmed = false;
++  self->m_longPressFired = false;
+   self->m_activeTouchId = -1;
+   self->m_touchSurface = nullptr;
+   self->m_lastPointerSurface = nullptr;
+@@ -864,20 +887,69 @@
+ }
+ 
+ int WaylandSeat::repeatPollTimeoutMs() const {
+-  if (!m_repeatActive || m_repeatRate <= 0) {
+-    return -1;
+-  }
+   const auto now = SteadyClock::now();
+-  if (now >= m_repeatNextFire) {
+-    return 0;
++  const auto until = [&](SteadyClock::time_point when) {
++    if (now >= when) {
++      return 0;
++    }
++    const auto ms = std::chrono::ceil<std::chrono::milliseconds>(when - now).count();
++    return static_cast<int>(std::min<long long>(ms, std::numeric_limits<int>::max()));
++  };
++  int timeout = -1;
++  if (m_repeatActive && m_repeatRate > 0) {
++    timeout = until(m_repeatNextFire);
++  }
++  if (m_longPressArmed) {
++    const int ms = until(m_longPressFire);
++    timeout = timeout < 0 ? ms : std::min(timeout, ms);
++  }
++  return timeout;
++}
++
++void WaylandSeat::longPressTick() {
++  if (!m_longPressArmed || SteadyClock::now() < m_longPressFire) {
++    return;
++  }
++  m_longPressArmed = false;
++  if (m_activeTouchId == -1 || m_touchSurface == nullptr || !m_pointerEventCallback) {
++    return;
++  }
++  m_longPressFired = true;
++  m_pendingTouchEvents.clear();
++  bumpUserActivity();
++  auto* surface = m_touchSurface;
++  const auto time = static_cast<std::uint32_t>(
++      std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now().time_since_epoch()).count()
++  );
++  // Leave cancels the pending touch press (no click); then the same spot gets a real right click.
++  m_pointerEventCallback(PointerEvent{.type = PointerEvent::Type::Leave, .surface = surface, .touch = true});
++  m_pointerEventCallback(PointerEvent{
++      .type = PointerEvent::Type::Enter,
++      .serial = m_longPressSerial,
++      .surface = surface,
++      .sx = m_longPressX,
++      .sy = m_longPressY,
++      .time = time,
++  });
++  InputDispatcher::notePointerPress();
++  for (const bool pressed : {true, false}) {
++    m_pointerEventCallback(PointerEvent{
++        .type = PointerEvent::Type::Button,
++        .serial = m_longPressSerial,
++        .surface = surface,
++        .sx = m_longPressX,
++        .sy = m_longPressY,
++        .time = time,
++        .button = BTN_RIGHT,
++        .pressed = pressed,
++    });
+   }
+-  const auto ms = std::chrono::ceil<std::chrono::milliseconds>(m_repeatNextFire - now).count();
+-  return static_cast<int>(std::min<long long>(ms, std::numeric_limits<int>::max()));
+ }
+ 
+ void WaylandSeat::stopKeyRepeat() { m_repeatActive = false; }
+ 
+ void WaylandSeat::repeatTick() {
++  longPressTick();
+   if (!m_repeatActive || m_repeatRate <= 0 || !m_keyboardEventCallback) {
+     return;
+   }
+diff -ruN b7/lib/wayland/wayland_seat.h n7/lib/wayland/wayland_seat.h
+--- b7/lib/wayland/wayland_seat.h
++++ n7/lib/wayland/wayland_seat.h
+@@ -101,6 +101,8 @@
+   // Key repeat — driven by KeyRepeatPollSource
+   int repeatPollTimeoutMs() const;
+   void repeatTick();
++  // Touch held still turns into a right click; driven by the same poll source as key repeat.
++  void longPressTick();
+   void stopKeyRepeat();
+ 
+   // Pointer listener entrypoints
+@@ -232,4 +234,12 @@
+   bool m_repeatActive = false;
+   bool m_repeatInDelay = false;
+   SteadyClock::time_point m_repeatNextFire;
++
++  // Touch long-press (context menu)
++  bool m_longPressArmed = false;
++  bool m_longPressFired = false;
++  SteadyClock::time_point m_longPressFire;
++  double m_longPressX = 0.0;
++  double m_longPressY = 0.0;
++  std::uint32_t m_longPressSerial = 0;
+ };
+diff -ruN b7/src/app/application.cpp n7/src/app/application.cpp
+--- b7/src/app/application.cpp
++++ n7/src/app/application.cpp
+@@ -157,7 +157,7 @@
+     auto& desktop = connection.extension<luciole::DesktopIntegration>();
+     WaylandTextClipboard clipboard(
+         connection.display(), desktop.dataDeviceManager(), connection.seat(),
+-        [&connection] { return connection.lastKeyboardSurface() ? connection.lastInputSerial() : 0; },
++        [&connection] { return connection.lastInputSerial(); },
+         connection.compositor(), connection.shm()
+     );
+     Input::setTextClipboard(&clipboard);

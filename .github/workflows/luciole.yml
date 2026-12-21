@@ -6,7 +6,7 @@ on:
         description: tag ou branch do luciole
         default: main
   push:
-    paths: [termux.patch, termux2.patch, termux3.patch, termux4.patch, termux5.patch, termux6.patch, build.sh, ci-build.sh, .github/workflows/luciole.yml]
+    paths: [termux.patch, termux2.patch, termux3.patch, termux4.patch, termux5.patch, termux6.patch, termux7.patch, build.sh, ci-build.sh, .github/workflows/luciole.yml]
 permissions:
   contents: write
 jobs:
